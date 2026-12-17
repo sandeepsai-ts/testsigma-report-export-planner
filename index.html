@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Report Export Planner</title>
+<style>
+  :root{
+    --bg:#f5f7fb; --card:#fff; --ink:#1b2236; --muted:#5d6785; --line:#e1e6f0;
+    --brand:#5b3df5; --pass:#117a3d; --pass-bg:#e3f5ea; --fail:#b3261e; --fail-bg:#fde8e6;
+    --warn:#8a5a00; --warn-bg:#fff3d6; --idle:#475069; --idle-bg:#eceff6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{background:var(--card);border-bottom:1px solid var(--line);padding:18px 32px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:2px 0 0;color:var(--muted);font-size:14px}
+  main{max-width:1180px;margin:24px auto;padding:0 24px 64px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-bottom:18px}
+  .card h2{margin:0 0 4px;font-size:16px}
+  .hint{color:var(--muted);font-size:13px;margin:0 0 14px}
+  form{display:grid;grid-template-columns:repeat(12,1fr);gap:14px}
+  .f{display:flex;flex-direction:column;gap:4px}
+  .f label{font-size:13px;font-weight:600}
+  .f small{color:var(--muted);font-size:12px}
+  .c2{grid-column:span 2}.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c8{grid-column:span 8}
+  input,select{font:inherit;padding:9px 11px;border:1px solid #c9d1e3;border-radius:8px;background:#fff;color:var(--ink);width:100%}
+  input:focus,select:focus,button:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+  button{font:inherit;font-weight:600;border:0;border-radius:8px;padding:9px 16px;cursor:pointer}
+  button.sm{padding:5px 11px;font-size:13px}
+  .primary{background:var(--brand);color:#fff}
+  .primary:disabled,.ghost:disabled{opacity:.5;cursor:not-allowed}
+  .ghost{background:#fff;border:1px solid #c9d1e3;color:var(--ink)}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid #c9d1e3;border-radius:8px;overflow:hidden}
+  .seg label{padding:8px 14px;cursor:pointer;font-weight:600;font-size:14px;background:#fff}
+  .seg input{display:none}
+  .seg input:checked + span{color:var(--brand)}
+  .seg label:has(input:checked){background:#efeaff}
+  .err{background:var(--fail-bg);border:1px solid #f3b9b4;color:var(--fail);border-radius:8px;padding:10px 12px;font-size:14px;margin-top:12px;white-space:pre-wrap}
+  .banner{border-radius:10px;padding:14px 16px;margin:12px 0;font-size:15px;border:1px solid}
+  .banner b{display:block;font-size:17px;margin-bottom:2px}
+  .banner.ok{background:var(--pass-bg);border-color:#b5e2c5;color:#0d5c2d}
+  .banner.big{background:var(--fail-bg);border-color:#f3b9b4;color:#8f1d17}
+  .banner.wait{background:var(--idle-bg);border-color:#d4daea;color:var(--idle)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .stat b{display:block;font-size:24px;line-height:1.1}
+  .stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .prog{height:8px;background:var(--idle-bg);border-radius:6px;overflow:hidden;margin:8px 0 2px}
+  .prog i{display:block;height:100%;background:var(--brand);width:0;transition:width .2s}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  .pass{background:var(--pass-bg);color:var(--pass)} .fail{background:var(--fail-bg);color:var(--fail)}
+  .warn{background:var(--warn-bg);color:var(--warn)} .idle{background:var(--idle-bg);color:var(--idle)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;background:#fafbfe}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  tr.suite{background:#fcfcff;font-weight:600}
+  tr.case td:first-child{padding-left:34px}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+  .tog{background:none;border:0;padding:0 6px 0 0;color:var(--brand);font-weight:700;cursor:pointer}
+  .opts{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin:6px 0 4px}
+  .opts .f{min-width:190px}
+  .job{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .job:last-child{border:0}
+  .hidden{display:none}
+  .toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:10px 0}
+  footer{color:var(--muted);font-size:12px;text-align:center;margin-top:24px}
+  @media (max-width:820px){.c2,.c3,.c4,.c5,.c6,.c8{grid-column:span 12}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Test Report Export Planner</h1>
+  <p>Find out whether a test plan's report is too large to export in one go, and download it in sections (per suite or per test case).</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>1. What do you want to export?</h2>
+    <p class="hint">Your API key is used only for this session. It goes from your browser to this page's server and straight on to Testsigma. It is never stored or logged.</p>
+    <form id="f" autocomplete="off">
+      <div class="f c3">
+        <label for="region">Region</label>
+        <select id="region">
+          <option value="us">US (app.testsigma.com)</option>
+          <option value="eu">EU (app-eu.testsigma.com)</option>
+          <option value="in">India (app-in.testsigma.com)</option>
+        </select>
+      </div>
+      <div class="f c5">
+        <label for="key">API key</label>
+        <input id="key" type="password" placeholder="Settings → API Keys" required>
+      </div>
+      <div class="f c4">
+        <label for="limit">Export limit (steps)</label>
+        <input id="limit" inputmode="numeric" value="10000">
+        <small>Testsigma currently allows up to 10,000 steps in one export.</small>
+      </div>
+      <div class="f c4">
+        <label>Look up by</label>
+        <div class="seg">
+          <label><input type="radio" name="mode" value="plan" checked><span>Test plan ID</span></label>
+          <label><input type="radio" name="mode" value="run"><span>Run ID</span></label>
+        </div>
+      </div>
+      <div class="f c4">
+        <label for="id" id="idLabel">Test plan ID</label>
+        <input id="id" inputmode="numeric" placeholder="e.g. 18565" required>
+        <small id="idHelp">We use the plan's latest run unless you pick another.</small>
+      </div>
+      <div class="f c4 row" style="align-self:end;flex-direction:row">
+        <button class="primary" id="go" type="submit">Check size</button>
+        <button class="ghost" id="clear" type="button">Clear</button>
+      </div>
+    </form>
+    <div id="error" class="err hidden"></div>
+    <div id="runs" class="hidden" style="margin-top:12px"></div>
+  </section>
+
+  <div id="out"></div>
+  <footer>Reads results and requests report files only. It cannot start, stop or change any test run.</footer>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n).toLocaleString("en-US");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let base = "", key = "", LIMIT = 10000;
+const S = { runId:null, run:null, suites:[], cancel:false, counting:false, jobs:[] };
+
+/* ---------- form ---------- */
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener("change", () => {
+  const plan = document.querySelector('input[name=mode]:checked').value === "plan";
+  $("idLabel").textContent = plan ? "Test plan ID" : "Run ID";
+  $("id").placeholder = plan ? "e.g. 18565" : "e.g. 55609";
+  $("idHelp").textContent = plan ? "We use the plan's latest run unless you pick another." : 'The "Execution ID" on a run\'s result page, or the number after /runs/ in its URL.';
+}));
+$("clear").onclick = () => { $("key").value = $("id").value = ""; $("out").innerHTML = ""; $("runs").classList.add("hidden"); showError(""); S.cancel = true; };
+function showError(m){ const e = $("error"); e.textContent = m || ""; e.classList.toggle("hidden", !m); }
+
+/* ---------- api ---------- */
+const relay = () => "/relay/" + $("region").value;
+if (location.protocol === "file:") {
+  document.addEventListener("DOMContentLoaded", () => {
+    showError("This page was opened as a file, so it can't reach its server.\nOpen it from the server instead: http://127.0.0.1:8791/\n(start it with: node server.mjs, in the testsigma-report-viewer folder)");
+    $("go").disabled = true;
+  });
+}
+async function api(path, tries = 4){
+  for (let a = 0; a < tries; a++){
+    let res;
+    try { res = await fetch(relay() + path, { headers: { Authorization: "Bearer " + key } }); }
+    catch { if (a === tries - 1) throw new Error("Could not reach the server. Check your connection."); await sleep(800 * (a + 1)); continue; }
+    const text = await res.text(); let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+    if ((res.status === 429 || res.status >= 500) && a < tries - 1) { await sleep(1200 * (a + 1)); continue; }
+    if (!res.ok) {
+      const d = body && typeof body === "object" ? (body.message || body.error || "") : (typeof body === "string" ? body.slice(0,120) : "");
+      const hint = res.status === 401 || res.status === 403 ? "The API key was not accepted for this region. Keys only work in the region that issued them."
+        : res.status === 404 ? "Not found. Check the ID, and that it belongs to this account and region." : "Testsigma returned an error.";
+      const e = new Error(`${hint} (HTTP ${res.status}${d ? ": " + d : ""})`); e.status = res.status; throw e;
+    }
+    return body;
+  }
+}
+async function pool(items, n, worker){
+  let i = 0; const run = async () => { while (i < items.length && !S.cancel) { const k = i++; await worker(items[k], k); } };
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, run));
+}
+
+/* ---------- step 1: resolve plan -> run ---------- */
+$("f").addEventListener("submit", async ev => {
+  ev.preventDefault(); showError(""); $("out").innerHTML = ""; $("runs").classList.add("hidden");
+  S.cancel = true; await sleep(50); S.cancel = false;
+  const go = $("go"); go.disabled = true; go.textContent = "Looking up…";
+  try {
+    key = $("key").value.trim(); LIMIT = Math.max(1, parseInt($("limit").value, 10) || 10000);
+    const id = $("id").value.trim(); if (!/^\d+$/.test(id)) throw new Error("Enter the ID as a number.");
+    const mode = document.querySelector('input[name=mode]:checked').value;
+    if (mode === "run") return await loadRun(id);
+
+    let runs;
+    try { runs = await listRuns(id); }
+    catch (e) {
+      if (e.status === 401 || e.status === 403) throw e;
+      throw new Error("Could not list this plan's runs from the API (" + e.message + ").\nSwitch to \"Run ID\" and enter the run's Execution ID, found on the run result page.");
+    }
+    if (!runs.length) throw new Error("No runs found for plan " + id + ". Check the plan ID, or switch to \"Run ID\".");
+    if (runs.length > 1) {
+      $("runs").classList.remove("hidden");
+      $("runs").innerHTML = `<div class="hint" style="margin:0 0 6px">Showing the latest run. Other recent runs of plan ${esc(id)}:</div><div class="row">` +
+        runs.slice(0, 12).map(r => `<button type="button" class="ghost sm" data-run="${esc(r.id)}">Run ${esc(r.id)}${r.startTime ? " · " + esc(new Date(r.startTime).toLocaleDateString()) : ""}${r.result ? " · " + esc(r.result) : ""}</button>`).join("") + "</div>";
+      $("runs").querySelectorAll("button").forEach(b => b.onclick = async () => { S.cancel = true; await sleep(50); S.cancel = false; showError(""); try { await loadRun(b.dataset.run); } catch (e) { showError(e.message); } });
+    }
+    await loadRun(runs[0].id);
+  } catch (e) { showError(e.message); }
+  finally { go.disabled = false; go.textContent = "Check size"; }
+});
+
+async function listRuns(planId){
+  const d = await api(`/api/v2/test_runs?query=testPlanId:${planId}&size=20&sort=id,desc`);
+  const arr = Array.isArray(d) ? d : (d && (d.content || d.items || d.data)) || [];
+  return arr.filter(r => r && r.id != null && (r.testPlanId == null || String(r.testPlanId) === String(planId)))
+            .sort((a, b) => b.id - a.id);
+}
+
+/* ---------- step 2: load run + structure ---------- */
+async function loadRun(runId){
+  S.runId = runId; S.suites = []; S.jobs = [];
+  $("out").innerHTML = `<section class="card"><div class="banner wait"><b>Loading run ${esc(runId)}…</b></div></section>`;
+  const [run, list] = await Promise.all([ api(`/api/v2/test_runs/${runId}`), api(`/api/v1/execution_results/${runId}/test_case_results`) ]);
+  S.run = run;
+  const bySuite = new Map();
+  for (const c of (list && list.testCases) || []) {
+    const k = String(c.testSuiteResultId);
+    if (!bySuite.has(k)) bySuite.set(k, { resultId: c.testSuiteResultId, name: c.testSuiteName, machine: c.machineTitle, cases: [], steps: 0, counted: 0, open: false });
+    bySuite.get(k).cases.push({ id: c.testCaseId, name: c.testCaseName, resultId: c.testCaseResultId, result: c.result,
+      iterations: (c.iterationResults || []).length, dd: !!c.isDataDrivenCase, steps: null });
+  }
+  S.suites = [...bySuite.values()];
+  if (!S.suites.length) { $("out").innerHTML = ""; throw new Error("This run has no test case results to export."); }
+  render(); countAll();
+}
+
+/* ---------- step 3: count steps ---------- */
+async function countSteps(caseResultId){
+  let total = 0, page = 0, pages = 1;
+  while (page < pages && page < 200) {
+    const d = await api(`/api/v2/test_runs/${S.runId}/test_case_results/${caseResultId}/step_results?page=${page}&size=1000`);
+    const n = d && d.numberOfElements != null ? d.numberOfElements : ((d && d.content) || []).length;
+    total += n; pages = (d && d.totalPages) || 1; page++;
+    if (d && d.totalElements != null && pages <= 1) return Math.max(total, d.totalElements);
+  }
+  return total;
+}
+async function countAll(){
+  S.counting = true; S.cancel = false; update();
+  const all = S.suites.flatMap(s => s.cases.map(c => ({ s, c })));
+  try {
+    await pool(all, 6, async ({ s, c }) => {
+      try { c.steps = await countSteps(c.resultId); } catch (e) { c.steps = -1; c.err = e.message; }
+      s.counted++; if (c.steps > 0) s.steps += c.steps;
+      update();
+    });
+  } finally { S.counting = false; update(); }
+}
+
+/* ---------- render ---------- */
+const stepsOf = s => s.cases.reduce((a, c) => a + Math.max(c.steps || 0, 0), 0);
+const totalSteps = () => S.suites.reduce((a, s) => a + stepsOf(s), 0);
+const countedCases = () => S.suites.reduce((a, s) => a + s.cases.filter(c => c.steps !== null).length, 0);
+const allCases = () => S.suites.reduce((a, s) => a + s.cases.length, 0);
+const done = () => countedCases() === allCases();
+function badge(steps, finished){
+  if (!finished) return `<span class="pill idle">counting…</span>`;
+  return steps > LIMIT ? `<span class="pill fail">Too large</span>` : `<span class="pill pass">Fits</span>`;
+}
+
+function render(){
+  const r = S.run || {}, m = r.metrics || {};
+  $("out").innerHTML = `
+  <section class="card">
+    <h2>2. Size check · Run ${esc(S.runId)}${r.testPlanId ? " · Test plan " + esc(r.testPlanId) : ""}</h2>
+    <div id="verdict"></div>
+    <div class="stats" id="stats"></div>
+    <div class="prog hidden" id="prog"><i id="progBar"></i></div>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <span class="hint" id="progTxt" style="margin:0"></span>
+      <div class="row"><button class="ghost sm hidden" id="stop">Stop counting</button><button class="ghost sm" id="csv">Download size table (CSV)</button></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Download reports in sections</h2>
+    <p class="hint">Each button asks Testsigma to build a PDF for just that suite or test case, then gives you the download.</p>
+    <div class="opts">
+      <div class="f"><label for="shot">Screenshots</label>
+        <select id="shot"><option value="FAILED_STEPS">Failed steps only (recommended)</option><option value="NONE">None (smallest)</option><option value="ALL_TYPES">All steps</option></select></div>
+      <div class="f"><label for="res">Resolution</label>
+        <select id="res"><option value="LOW">Low (faster)</option><option value="HIGH">High</option></select></div>
+      <button class="primary" id="allfit">Generate PDFs for every suite that fits</button>
+    </div>
+    <div class="toolbar"><span class="hint" style="margin:0">Suites over the limit can't be exported whole. Expand them and export their test cases individually.</span></div>
+    <table><thead><tr><th>Suite / test case</th><th class="n">Cases</th><th class="n">Steps</th><th>Status</th><th>PDF</th></tr></thead>
+    <tbody id="tb"></tbody></table>
+  </section>
+
+  <section class="card hidden" id="jobsCard"><h2>Export jobs</h2><div id="jobs"></div></section>`;
+  $("stop").onclick = () => { S.cancel = true; };
+  $("csv").onclick = downloadCsv;
+  $("allfit").onclick = exportAllFit;
+  update();
+}
+
+function update(){
+  if (!$("tb")) return;
+  const tot = totalSteps(), fin = done(), cc = countedCases(), ac = allCases();
+  const bigSuites = S.suites.filter(s => stepsOf(s) > LIMIT);
+  const bigCases = S.suites.flatMap(s => s.cases.filter(c => c.steps > LIMIT));
+  let v;
+  if (!fin) v = `<div class="banner wait"><b>Counting steps… ${fmt(tot)} so far</b>Checked ${fmt(cc)} of ${fmt(ac)} test cases. The total only grows, so the run is already over the limit once it passes ${fmt(LIMIT)}.</div>` + (tot > LIMIT ? `<div class="banner big"><b>Already too large for one export</b>${fmt(tot)} steps counted, limit ${fmt(LIMIT)}.</div>` : "");
+  else if (tot > LIMIT) v = `<div class="banner big"><b>Too large to export in one go</b>${fmt(tot)} steps across ${fmt(ac)} test cases, limit ${fmt(LIMIT)} (${(tot / LIMIT).toFixed(1)}× over). Export it in sections below: ${fmt(S.suites.length - bigSuites.length)} of ${fmt(S.suites.length)} suites fit as they are${bigSuites.length ? `; ${fmt(bigSuites.length)} suite${bigSuites.length > 1 ? "s are" : " is"} over the limit and must be exported per test case` : ""}.${bigCases.length ? ` ${bigCases.length > 1 ? fmt(bigCases.length) + " test cases are" : "1 test case is"} over the limit even on ${bigCases.length > 1 ? "their" : "its"} own, so ${bigCases.length > 1 ? "they need" : "it needs"} a different approach (for example splitting the test case).` : ""}</div>`;
+  else v = `<div class="banner ok"><b>Fits in a single export</b>${fmt(tot)} steps, limit ${fmt(LIMIT)}. You can export the whole run in one PDF.</div>`;
+  $("verdict").innerHTML = v;
+
+  const errs = S.suites.reduce((a, s) => a + s.cases.filter(c => c.steps === -1).length, 0);
+  $("stats").innerHTML = [
+    [fmt(tot), fin ? "Total steps" : "Steps so far"], [fmt(ac), "Test cases"], [fmt(S.suites.length), "Suites"],
+    [fmt(Math.ceil(tot / LIMIT) || 0), "Minimum exports needed"], ...(errs ? [[fmt(errs), "Cases we couldn't count"]] : [])
+  ].map(([b, l]) => `<div class="stat"><b>${b}</b><span>${l}</span></div>`).join("");
+  $("prog").classList.toggle("hidden", fin); $("progBar").style.width = (ac ? cc / ac * 100 : 0) + "%";
+  $("progTxt").textContent = fin ? "" : `${fmt(cc)} / ${fmt(ac)} cases counted`;
+  $("stop").classList.toggle("hidden", !S.counting);
+
+  const open = new Set([...document.querySelectorAll("#tb tr.suite[data-open='1']")].map(t => t.dataset.k));
+  $("tb").innerHTML = S.suites.map((s, si) => {
+    const st = stepsOf(s), sf = s.counted === s.cases.length;
+    const isOpen = s.open;
+    const head = `<tr class="suite" data-k="${si}" data-open="${isOpen ? 1 : 0}">
+      <td><button class="tog" data-t="${si}" aria-label="Expand">${isOpen ? "▾" : "▸"}</button>${esc(s.name)}${S.suites.some(x => x.machine !== s.machine) ? ` <span class="pill idle">${esc(s.machine)}</span>` : ""}</td>
+      <td class="n">${fmt(s.cases.length)}</td><td class="n">${sf ? fmt(st) : "…"}</td><td>${badge(st, sf)}</td>
+      <td>${sf && st <= LIMIT ? `<button class="primary sm" data-x="suite" data-id="${esc(s.resultId)}" data-l="${esc(s.name)}">Export PDF</button>` : (sf ? `<span class="hint" style="margin:0">Use the cases ▸</span>` : "")}</td></tr>`;
+    const rows = isOpen ? s.cases.map(c => `<tr class="case">
+      <td>${esc(c.name)} ${c.dd ? `<span class="pill idle">${fmt(c.iterations)} iteration${c.iterations === 1 ? "" : "s"}</span>` : ""}<span class="mono" style="color:var(--muted)"> #${esc(c.id)}</span></td>
+      <td class="n">—</td><td class="n">${c.steps === null ? "…" : c.steps === -1 ? "n/a" : fmt(c.steps)}</td>
+      <td>${c.steps === null ? badge(0, false) : c.steps === -1 ? `<span class="pill warn" title="${esc(c.err)}">Not counted</span>` : badge(c.steps, true)}</td>
+      <td>${c.steps !== null && c.steps !== -1 && c.steps <= LIMIT ? `<button class="ghost sm" data-x="case" data-id="${esc(c.resultId)}" data-l="${esc(c.name)}">Export PDF</button>` : (c.steps > LIMIT ? `<span class="hint" style="margin:0">Over limit</span>` : "")}</td></tr>`).join("") : "";
+    return head + rows;
+  }).join("");
+  $("tb").querySelectorAll(".tog").forEach(b => b.onclick = () => { S.suites[+b.dataset.t].open = !S.suites[+b.dataset.t].open; update(); });
+  $("tb").querySelectorAll("button[data-x]").forEach(b => b.onclick = () => queueExport(b.dataset.x, b.dataset.id, b.dataset.l));
+  if (fin && tot <= LIMIT && !$("runBtn")) {
+    $("verdict").insertAdjacentHTML("beforeend", `<button class="primary" id="runBtn" style="margin-top:4px">Export whole run as PDF</button>`);
+    $("runBtn").onclick = () => queueExport("run", S.runId, "Whole run " + S.runId);
+  }
+}
+
+/* ---------- exports ---------- */
+const EXPORT = { run: id => `/api/v1/reports/execution_result/${id}`, suite: id => `/api/v1/reports/suite_result/${id}`, case: id => `/api/v1/reports/case_result/${id}` };
+function queueExport(kind, id, label){
+  const job = { kind, id, label, status: "Queued", url: null, reportId: null, error: "" };
+  S.jobs.unshift(job); renderJobs(); runJob(job);
+}
+async function runJob(job){
+  try {
+    job.status = "Generating…"; renderJobs();
+    const q = `?format=pdf&screenshot=${$("shot").value}&visualScreenshot=NONE&resolution=${$("res").value}`;
+    for (let i = 0; i < 90; i++) {                   // up to ~6 minutes
+      const d = await api(EXPORT[job.kind](job.id) + q);
+      const st = String(d && d.status || "").toUpperCase();
+      if (st === "SUCCESS" || (d && (d.reportId || d.url) && st !== "IN_PROGRESS" && st !== "FAILED")) { job.reportId = d.reportId; job.url = d.url; job.status = "Ready"; break; }
+      if (st === "FAILED") throw new Error("Testsigma could not build this report. If it is very large, split it further.");
+      await sleep(4000);
+      if (i === 89) throw new Error("Timed out waiting for the report. Try again in a few minutes.");
+    }
+  } catch (e) { job.status = "Failed"; job.error = e.message; }
+  renderJobs();
+}
+function renderJobs(){
+  $("jobsCard").classList.toggle("hidden", !S.jobs.length);
+  $("jobs").innerHTML = S.jobs.map((j, i) => `<div class="job"><div><b>${esc(j.label)}</b> <span class="hint" style="margin:0">${esc(j.kind)} result ${esc(j.id)}</span>${j.error ? `<div style="color:var(--fail);font-size:13px">${esc(j.error)}</div>` : ""}</div>
+    <div class="row"><span class="pill ${j.status === "Ready" ? "pass" : j.status === "Failed" ? "fail" : "idle"}">${esc(j.status)}</span>
+    ${j.status === "Ready" ? `<button class="primary sm" data-d="${i}">Download</button>` : ""}</div></div>`).join("");
+  $("jobs").querySelectorAll("[data-d]").forEach(b => b.onclick = () => download(S.jobs[+b.dataset.d]));
+}
+async function download(job){
+  try {
+    let link = null;
+    if (job.reportId) { const d = await api(`/api/v1/reports/download/${job.reportId}`); link = d && d.redirect; }
+    if (!link && job.url && /^https:\/\//.test(job.url)) link = job.url;
+    if (!link) throw new Error("Testsigma did not return a download link for this report.");
+    const a = document.createElement("a"); a.href = link; a.rel = "noopener"; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { job.error = e.message; renderJobs(); }
+}
+async function exportAllFit(){
+  const todo = S.suites.filter(s => s.counted === s.cases.length && stepsOf(s) <= LIMIT && stepsOf(s) > 0);
+  if (!todo.length) { showError("No suites fit within the limit yet. Wait for counting to finish, or export test cases individually."); return; }
+  $("allfit").disabled = true;
+  try { await pool(todo, 2, async s => { const j = { kind: "suite", id: s.resultId, label: s.name, status: "Queued", url: null, reportId: null, error: "" }; S.jobs.unshift(j); renderJobs(); await runJob(j); }); }
+  finally { $("allfit").disabled = false; }
+}
+
+/* ---------- csv ---------- */
+const cell = v => { v = String(v ?? ""); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+function downloadCsv(){
+  const lines = [["Level","Suite","Test case","Test case ID","Iterations","Steps","Within limit"].join(",")];
+  for (const s of S.suites) {
+    lines.push(["Suite", s.name, "", "", "", stepsOf(s), stepsOf(s) <= LIMIT ? "Yes" : "No"].map(cell).join(","));
+    for (const c of s.cases) lines.push(["Case", s.name, c.name, c.id, c.iterations, c.steps === null || c.steps < 0 ? "" : c.steps, c.steps > LIMIT ? "No" : "Yes"].map(cell).join(","));
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })); a.download = `run-${S.runId}-size-table.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+</script>
+</body>
+</html>
