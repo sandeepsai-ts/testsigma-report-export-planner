@@ -179,7 +179,18 @@ const relay = () => relayBase() + "/relay/" + $("region").value;
 (function initRelay(){
   const q = new URLSearchParams(location.search).get("relay");
   try { $("relayUrl").value = q || localStorage.getItem("relayUrl") || ""; } catch { $("relayUrl").value = q || ""; }
-  $("relayUrl").addEventListener("change", () => { try { localStorage.setItem("relayUrl", $("relayUrl").value.trim()); } catch {} });
+  $("relayUrl").addEventListener("change", () => { try { localStorage.setItem("relayUrl", $("relayUrl").value.trim()); } catch {} refreshRegions(); });
+  // The relay lists the Testsigma hosts it is set up for. Show any beyond the three cloud regions
+  // (for example an on-premise server) in the Region list.
+  window.refreshRegions = async function(){
+    try {
+      const list = await (await fetch(relayBase() + "/regions")).json();
+      if (!Array.isArray(list)) return;
+      const sel = $("region"), have = new Set([...sel.options].map(o => o.value));
+      for (const k of list) if (!have.has(k)) sel.add(new Option("On-premise: " + k, k));
+    } catch { /* relay not reachable yet: keep the cloud regions */ }
+  };
+  refreshRegions();
   const hosted = /\.github\.io$/.test(location.hostname) || location.protocol === "file:";
   if (hosted && !$("relayUrl").value) {
     $("relayBox").open = true;
@@ -343,6 +354,14 @@ function render(){
 
   <section class="card hidden" id="jobsCard"><h2>Export jobs</h2>
     <p class="hint">Each export is built by Testsigma and can take a minute or more. This list shows exactly what Testsigma replies.</p>
+    <div id="bulk" class="hidden" style="margin:6px 0 12px">
+      <div class="prog"><i id="bulkBar"></i></div>
+      <div class="row" style="justify-content:space-between;margin-top:6px">
+        <span id="bulkTxt" class="hint" style="margin:0"></span>
+        <div class="row"><button class="ghost sm hidden" id="stopq" type="button">Stop queue</button></div>
+      </div>
+    </div>
+    <div class="row" style="margin-bottom:8px"><button class="primary hidden" id="dlall" type="button">Download all ready</button></div>
     <div id="jobs"></div></section>
 
   <section class="card">
@@ -354,6 +373,7 @@ function render(){
       <div class="f"><label for="res">Default resolution</label>
         <select id="res"><option value="LOW">Low (faster)</option><option value="HIGH">High</option></select></div>
       <button class="primary" id="allfit">Generate PDFs for every suite that fits</button>
+      <button class="primary" id="allcases">Export all test case reports</button>
     </div>
     <p class="hint" style="margin:6px 0 0">These are the defaults; every Export PDF button has its own screenshot and resolution choice beside it. Screenshots are only added for the steps you choose: with "Failed steps only", a test case that passed has none. Choose "All steps" to include screenshots for passed steps too (larger PDFs, slower to build).</p>
     <div class="toolbar"><span class="hint" style="margin:0">Suites over the limit can't be exported whole. Expand them and export their test cases individually.</span></div>
@@ -393,7 +413,7 @@ function update(){
     const head = `<tr class="suite" data-k="${si}" data-open="${isOpen ? 1 : 0}">
       <td><button class="tog" data-t="${si}" aria-label="Expand">${isOpen ? "▾" : "▸"}</button>${esc(s.name)}${S.suites.some(x => x.machine !== s.machine) ? ` <span class="pill idle">${esc(s.machine)}</span>` : ""}</td>
       <td class="n">${fmt(s.cases.length)}</td><td class="n">${sf ? fmt(st) : "…"}</td><td>${badge(st, sf)}</td>
-      <td class="act">${sf && st <= LIMIT ? `${optsCell("suite", s.resultId)}<button class="primary sm" data-x="suite" data-id="${esc(s.resultId)}" data-l="${esc(s.name)}">Export PDF</button>` : (sf ? `<span class="hint" style="margin:0">Use the cases ▸</span>` : "")}</td></tr>`;
+      <td class="act">${sf && st <= LIMIT ? `${optsCell("suite", s.resultId)}<button class="primary sm" data-x="suite" data-id="${esc(s.resultId)}" data-l="${esc(s.name)}">Export PDF</button>` : (sf ? `<button class="ghost sm" data-x="suitecases" data-id="${si}">Export all its cases</button>` : "")}</td></tr>`;
     const rows = isOpen ? s.cases.map(c => `<tr class="case">
       <td>${esc(c.name)} ${c.dd ? `<span class="pill idle">${fmt(c.iterations)} iteration${c.iterations === 1 ? "" : "s"}</span>` : ""}<span class="mono" style="color:var(--muted)"> #${esc(c.id)}</span></td>
       <td class="n">—</td><td class="n">${c.steps === null ? "…" : c.steps === -1 ? "n/a" : fmt(c.steps)}</td>
@@ -413,7 +433,11 @@ const EXPORT = { run: id => `/api/v1/reports/execution_result/${id}`, suite: id 
 // listeners would be lost and clicks could be swallowed).
 $("out").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.t !== undefined) { const s = S.suites[+b.dataset.t]; s.open = !s.open; update(); if (s.open) resolveNames(s); }
+  if (b.id === "allcases") exportCases();
+  else if (b.id === "dlall") downloadAllReady();
+  else if (b.id === "stopq") { S.queue.stop = true; S.jobs.forEach(j => { if (j.bulk && j.status === "Queued") j.status = "Stopped"; }); renderJobs(); }
+  else if (b.dataset.x === "suitecases") exportCases(S.suites[+b.dataset.id]);
+  else if (b.dataset.t !== undefined) { const s = S.suites[+b.dataset.t]; s.open = !s.open; update(); if (s.open) resolveNames(s); }
   else if (b.dataset.x) { const o = optsFor(b.dataset.x, b.dataset.id); queueExport(b.dataset.x, b.dataset.id, b.dataset.l, o.shot, o.res); }
 });
 $("out").addEventListener("change", e => {
@@ -427,14 +451,16 @@ function queueExport(kind, id, label, shot, res){
   S.jobs.unshift(job); renderJobs(); runJob(job);
   $("jobsCard").scrollIntoView({ behavior: "smooth", block: "center" });
 }
-async function runJob(job){
+async function runJob(job, opt = { checks: 8, gap: 8000 }){
+  const { checks, gap } = opt;
   try {
     job.status = "Requesting…"; job.note = "Asking Testsigma to build the PDF…"; renderJobs();
     const q = `?format=pdf&screenshot=${job.shot}&visualScreenshot=NONE&resolution=${job.res}`;
     let unknown = 0;
     // The docs don't say how progress is polled, and each call may count as a new export request,
     // so poll gently (8 checks, 8 s apart) and then leave the next check to the user.
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < checks; i++) {
+      if (job.stop || (job.bulk && S.queue.stop)) { job.status = "Stopped"; job.note = ""; renderJobs(); return; }
       const d = await api(EXPORT[job.kind](job.id) + q);
       const st = String(d && d.status || "").toUpperCase();
       const raw = typeof d === "string" ? d : JSON.stringify(d);
@@ -442,18 +468,38 @@ async function runJob(job){
       if (st === "SUCCESS" || (d && (d.reportId || d.url) && st !== "IN_PROGRESS" && st !== "FAILED")) { job.reportId = d.reportId; job.url = d.url; job.status = "Ready"; job.note = ""; break; }
       if (st === "FAILED") throw new Error("Testsigma could not build this report. If it is very large, split it further.\nTestsigma replied: " + raw.slice(0, 300));
       if (st !== "IN_PROGRESS" && ++unknown >= 3) throw new Error("Testsigma's reply wasn't what this page expects, so it stopped.\nTestsigma replied: " + raw.slice(0, 300));
-      if (i === 7) { job.status = "Still building"; job.note += "\nTestsigma is still building this report. Press Check again in a minute or two (large reports can also arrive by email from Testsigma)."; break; }
-      await sleep(8000);
+      if (i === checks - 1) { job.status = "Still building"; job.note += "\nTestsigma is still building this report. Press Check again in a minute or two (large reports can also arrive by email from Testsigma)."; break; }
+      await sleep(gap);
     }
   } catch (e) { job.status = "Failed"; job.error = e.message; job.note = ""; }
   renderJobs();
 }
+const JOB_CAP = 60;
 function renderJobs(){
   $("jobsCard").classList.toggle("hidden", !S.jobs.length);
-  $("jobs").innerHTML = S.jobs.map((j, i) => `<div class="job"><div><b>${esc(j.label)}</b> <span class="hint" style="margin:0">${esc(j.kind)} result ${esc(j.id)}</span>${j.note ? `<div class="hint mono" style="margin:2px 0 0;word-break:break-word;white-space:pre-wrap">${esc(j.note)}</div>` : ""}${j.error ? `<div style="color:var(--fail);font-size:13px;white-space:pre-wrap">${esc(j.error)}</div>` : ""}</div>
-    <div class="row"><span class="pill ${j.status === "Ready" ? "pass" : j.status === "Failed" ? "fail" : j.status === "Still building" ? "warn" : "idle"}">${esc(j.status)}</span>
+
+  // Bulk progress bar (test-case-level exports) and "Download all".
+  const bulk = S.jobs.filter(j => j.bulk), ready = S.jobs.filter(j => j.status === "Ready");
+  const fresh = ready.filter(j => !j.downloaded).length;
+  $("bulk").classList.toggle("hidden", !bulk.length);
+  if (bulk.length) {
+    const n = st => bulk.filter(j => j.status === st).length;
+    const nDone = n("Ready"), failed = n("Failed"), stopped = n("Stopped"), still = n("Still building");
+    const waiting = bulk.length - nDone - failed - stopped - still;
+    $("bulkBar").style.width = (nDone + failed + stopped + still) / bulk.length * 100 + "%";
+    $("bulkTxt").textContent = `${fmt(nDone)} of ${fmt(bulk.length)} test case reports ready` + (waiting ? ` · ${fmt(waiting)} in progress or waiting` : "") + (still ? ` · ${fmt(still)} still building (use Check again)` : "") + (failed ? ` · ${fmt(failed)} failed` : "") + (stopped ? ` · ${fmt(stopped)} stopped` : "");
+    $("stopq").classList.toggle("hidden", !waiting);
+  }
+  $("dlall").textContent = fresh ? `Download all ready (${fmt(fresh)})` : "Download all ready";
+  $("dlall").disabled = !fresh || !!S.downloading;
+  $("dlall").classList.toggle("hidden", !ready.length);
+
+  $("jobs").innerHTML = S.jobs.slice(0, S.showAllJobs ? undefined : JOB_CAP).map((j, i) => `<div class="job"><div><b>${esc(j.label)}</b> <span class="hint" style="margin:0">${esc(j.kind)} result ${esc(j.id)}</span>${j.note ? `<div class="hint mono" style="margin:2px 0 0;word-break:break-word;white-space:pre-wrap">${esc(j.note)}</div>` : ""}${j.error ? `<div style="color:var(--fail);font-size:13px;white-space:pre-wrap">${esc(j.error)}</div>` : ""}</div>
+    <div class="row"><span class="pill ${j.status === "Ready" ? "pass" : j.status === "Failed" ? "fail" : j.status === "Still building" || j.status === "Stopped" ? "warn" : "idle"}">${esc(j.status)}${j.downloaded ? " · downloaded" : ""}</span>
     ${j.status === "Ready" ? `<button class="primary sm" data-d="${i}">Download</button>` : ""}
-    ${j.status === "Still building" ? `<button class="ghost sm" data-r="${i}">Check again</button>` : ""}</div></div>`).join("");
+    ${j.status === "Still building" ? `<button class="ghost sm" data-r="${i}">Check again</button>` : ""}</div></div>`).join("")
+    + (!S.showAllJobs && S.jobs.length > JOB_CAP ? `<div class="hint" style="margin:10px 0 0">Showing the first ${JOB_CAP} of ${fmt(S.jobs.length)} jobs. <button class="tog" id="showAllJobs" type="button">Show all</button></div>` : "");
+  if ($("showAllJobs")) $("showAllJobs").onclick = () => { S.showAllJobs = true; renderJobs(); };
   $("jobs").querySelectorAll("[data-d]").forEach(b => b.onclick = () => download(S.jobs[+b.dataset.d]));
   $("jobs").querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const j = S.jobs[+b.dataset.r]; j.error = ""; runJob(j); });
 }
@@ -464,7 +510,46 @@ async function download(job){
     if (!link && job.url && /^https:\/\//.test(job.url)) link = job.url;
     if (!link) throw new Error("Testsigma did not return a download link for this report.");
     const a = document.createElement("a"); a.href = link; a.rel = "noopener"; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
-  } catch (e) { job.error = e.message; renderJobs(); }
+    job.downloaded = true; job.error = ""; renderJobs(); return true;
+  } catch (e) { job.error = e.message; renderJobs(); return false; }
+}
+
+/* ---------- bulk: every test case, then download everything ---------- */
+S.queue = { stop: false };
+function caseTargets(scope){
+  const out = [];
+  for (const s of (scope ? [scope] : S.suites)) for (const c of s.cases) if (c.steps > 0 && c.steps <= LIMIT) out.push({ s, c });
+  return out;
+}
+async function runQueue(list, n){
+  let i = 0;
+  const lane = async () => { while (i < list.length && !S.queue.stop) { const j = list[i++]; await runJob(j, { checks: 20, gap: S.bulkGap || 15000 }); } };
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, lane));
+  for (const j of list) if (j.status === "Queued") { j.status = "Stopped"; }   // left waiting when the queue was stopped
+  renderJobs();
+}
+async function exportCases(scope){
+  if (!done()) { showError("Step counting is still running. Wait for it to finish so every test case can be checked against the limit first."); return; }
+  showError("");
+  const all = caseTargets(scope), over = (scope ? scope.cases : S.suites.flatMap(s => s.cases)).filter(c => c.steps > LIMIT).length;
+  const busy = new Set(S.jobs.filter(j => j.kind === "case" && !["Failed", "Stopped"].includes(j.status)).map(j => String(j.id)));
+  const targets = all.filter(({ c }) => !busy.has(String(c.resultId)));
+  if (!targets.length) { showError(all.length ? "Every test case in scope is already queued or exported." : "No test cases to export here (none counted, or all are over the limit)."); return; }
+  if (targets.length > 25 && !confirm(`This asks Testsigma to build ${targets.length} PDFs, two at a time. It can take a long time and adds load to your Testsigma account.${over ? `\n${over} test case(s) over the limit are skipped.` : ""}\n\nContinue?`)) return;
+  const ids = new Set(targets.map(({ c }) => String(c.resultId)));
+  S.jobs = S.jobs.filter(j => !(j.kind === "case" && ids.has(String(j.id))));          // drop stale failed/stopped copies
+  const jobs = targets.map(({ s, c }) => { const o = optsFor("case", c.resultId);
+    return { kind: "case", id: c.resultId, label: `${s.name} · ${c.name} #${c.id}`, shot: o.shot, res: o.res, status: "Queued", url: null, reportId: null, error: "", note: "", bulk: true }; });
+  S.jobs.push(...jobs); S.queue.stop = false; renderJobs();
+  $("jobsCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  await runQueue(jobs, 2);
+}
+async function downloadAllReady(){
+  const todo = S.jobs.filter(j => j.status === "Ready" && !j.downloaded);
+  if (!todo.length) return;
+  S.downloading = true; renderJobs();
+  try { for (const j of todo) { await download(j); await sleep(900); } }   // spaced out so the browser accepts several downloads
+  finally { S.downloading = false; renderJobs(); }
 }
 async function exportAllFit(){
   const todo = S.suites.filter(s => s.counted === s.cases.length && stepsOf(s) <= LIMIT && stepsOf(s) > 0);

@@ -17,10 +17,12 @@ const HOSTS = {
   eu: "https://app-eu.testsigma.com",
   in: "https://app-in.testsigma.com",
 };
-// On-premise: EXTRA_HOSTS="onprem=https://testsigma.example.com,other=https://..."
+// On-premise: EXTRA_HOSTS="onprem=https://testsigma.example.com,other=http://10.0.0.5:8080"
+// (set by whoever runs the relay, so internal http hosts are allowed here). For a self-signed
+// certificate, start Node with NODE_EXTRA_CA_CERTS=/path/to/ca.pem.
 for (const pair of (process.env.EXTRA_HOSTS || "").split(",").filter(Boolean)) {
-  const [k, v] = pair.split("=");
-  if (k && v && /^https:\/\//.test(v)) HOSTS[k.trim()] = new URL(v.trim()).origin;
+  const i = pair.indexOf("="), k = pair.slice(0, i).trim(), v = pair.slice(i + 1).trim();
+  if (k && /^[a-z0-9_-]+$/i.test(k) && /^https?:\/\//.test(v)) HOSTS[k] = new URL(v).origin;
 }
 
 const send = (res, code, body, type = "application/json") => {

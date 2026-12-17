@@ -40,6 +40,26 @@ Testsigma's API does not allow calls made directly from a web page (CORS), so `s
 
 The relay only forwards GET requests to the Testsigma hosts, allows only the origins you list, rate-limits each IP (`RATE_LIMIT_PER_MIN`, default 3000) and never stores or logs the API key. Because customers' keys pass through it, run it yourself and put it behind HTTPS.
 
+## On-premise Testsigma
+
+Run the relay inside the customer's network and point it at their server. The page then lists that server in the Region list.
+
+```bash
+EXTRA_HOSTS="onprem=https://testsigma.company.internal" node server.mjs
+```
+
+- Open `http://<relay-host>:8791/` (the relay serves the page too), choose "On-premise: onprem", paste the API key.
+- Internal `http://` hosts are allowed in `EXTRA_HOSTS`. For a self-signed certificate, start Node with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`.
+- Opening `index.html` on its own is not enough: the Testsigma API does not allow calls from other web origins, so something has to relay or sit on the same origin (a reverse-proxy path in front of both works too).
+- The API paths and the export limit on an on-premise version may differ from the cloud docs. Check one small run first.
+
+## Bulk export
+
+- **Export all test case reports** asks Testsigma for a PDF for every counted test case that is within the step limit, two at a time. A suite over the limit also has **Export all its cases**.
+- Progress shows as "N of M ready". **Stop queue** keeps the finished ones and stops the rest.
+- **Download all ready** downloads every finished PDF one after another (about a second apart). The browser may ask once to allow multiple downloads.
+- Each row can have its own screenshot and resolution; untouched rows use the defaults above the table.
+
 ## Status
 
 Built from the Testsigma API docs and tested against a mock. Still to confirm on a real account:
