@@ -30,6 +30,16 @@ Testsigma's API does not allow calls made directly from a web page (CORS), so `s
 - On-premise hosts: set `EXTRA_HOSTS="name=https://host,other=https://host2"`.
 - Port and bind address: `PORT` and `BIND` (defaults 8791 and 127.0.0.1). Keep it bound to localhost unless you put it behind your own HTTPS and access control, because it forwards whatever API key the caller sends.
 
+## Hosting it for others
+
+`index.html` is only the front end. It can be hosted anywhere (for example GitHub Pages), but Testsigma's API can't be called from a web page, so it always needs a relay running somewhere:
+
+1. Deploy `server.mjs` to any Node host (Railway, Render, Fly, a VM). A `Dockerfile` and `package.json` are included. Set `ALLOW_ORIGIN` to the page's origin, for example `ALLOW_ORIGIN=https://yourname.github.io`.
+2. Open the page with the relay in the link: `https://yourname.github.io/testsigma-report-export-planner/?relay=https://your-relay.example.com`
+3. Or serve everything from the relay itself (it serves `index.html` at `/`) and leave the relay box empty.
+
+The relay only forwards GET requests to the Testsigma hosts, allows only the origins you list, rate-limits each IP (`RATE_LIMIT_PER_MIN`, default 3000) and never stores or logs the API key. Because customers' keys pass through it, run it yourself and put it behind HTTPS.
+
 ## Status
 
 Built from the Testsigma API docs and tested against a mock. Still to confirm on a real account:

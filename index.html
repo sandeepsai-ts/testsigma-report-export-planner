@@ -115,6 +115,14 @@
         <button class="ghost" id="clear" type="button">Clear</button>
       </div>
     </form>
+    <details id="relayBox" style="margin-top:12px">
+      <summary style="cursor:pointer;color:var(--muted);font-size:13px">Relay server (only needed when this page is hosted separately from its server)</summary>
+      <div class="f" style="margin-top:8px;max-width:560px">
+        <label for="relayUrl">Relay server URL</label>
+        <input id="relayUrl" placeholder="https://your-relay.example.com">
+        <small>Testsigma's API can't be called straight from a web page, so a relay forwards your requests. Your API key passes through whichever relay you enter, so use one your team runs. Leave empty if this page is served by the relay itself.</small>
+      </div>
+    </details>
     <div id="error" class="err hidden"></div>
     <div id="runs" class="hidden" style="margin-top:12px"></div>
   </section>
@@ -144,13 +152,30 @@ $("clear").onclick = () => { $("key").value = $("id").value = ""; $("out").inner
 function showError(m){ const e = $("error"); e.textContent = m || ""; e.classList.toggle("hidden", !m); }
 
 /* ---------- api ---------- */
-const relay = () => "/relay/" + $("region").value;
-if (location.protocol === "file:") {
-  document.addEventListener("DOMContentLoaded", () => {
-    showError("This page was opened as a file, so it can't reach its server.\nOpen it from the server instead: http://127.0.0.1:8791/\n(start it with: node server.mjs, in the testsigma-report-viewer folder)");
-    $("go").disabled = true;
-  });
-}
+// Relay: same site by default; or a separate relay URL (from ?relay=... or the box under the form).
+const relayBase = () => {
+  const v = $("relayUrl").value.trim().replace(/\/+$/, "");
+  if (!v) return "";
+  let u; try { u = new URL(v); } catch { throw new Error("The relay server URL isn't valid. Include https://"); }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  if (u.protocol !== "https:" && !local) throw new Error("The relay server must use https:// (your API key passes through it).");
+  return u.origin;
+};
+const relay = () => relayBase() + "/relay/" + $("region").value;
+(function initRelay(){
+  const q = new URLSearchParams(location.search).get("relay");
+  try { $("relayUrl").value = q || localStorage.getItem("relayUrl") || ""; } catch { $("relayUrl").value = q || ""; }
+  $("relayUrl").addEventListener("change", () => { try { localStorage.setItem("relayUrl", $("relayUrl").value.trim()); } catch {} });
+  const hosted = /\.github\.io$/.test(location.hostname) || location.protocol === "file:";
+  if (hosted && !$("relayUrl").value) {
+    $("relayBox").open = true;
+    document.addEventListener("DOMContentLoaded", () => {
+      showError(location.protocol === "file:"
+        ? "This page was opened as a file. Open it from a server (for example http://127.0.0.1:8791/), or enter a relay server URL below."
+        : "Enter your relay server URL below. This page is only the front end; the relay forwards requests to Testsigma.");
+    });
+  }
+})();
 async function api(path, tries = 4){
   for (let a = 0; a < tries; a++){
     let res;
