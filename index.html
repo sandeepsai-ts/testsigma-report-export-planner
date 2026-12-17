@@ -270,12 +270,16 @@ async function countAll(){
     await pool(all, 6, async ({ s, c }) => {
       try { c.steps = await countSteps(c.resultId); } catch (e) { c.steps = -1; c.err = e.message; }
       s.counted++; if (c.steps > 0) s.steps += c.steps;
-      update();
+      softUpdate();
     });
   } finally { S.counting = false; update(); }
 }
 
 /* ---------- render ---------- */
+// While counting, redraw at most once a second. Redrawing on every case would replace the
+// buttons under the cursor and swallow clicks.
+let _softTimer = null;
+function softUpdate(){ if (_softTimer) return; _softTimer = setTimeout(() => { _softTimer = null; update(); }, 1000); }
 const stepsOf = s => s.cases.reduce((a, c) => a + Math.max(c.steps || 0, 0), 0);
 const totalSteps = () => S.suites.reduce((a, s) => a + stepsOf(s), 0);
 const countedCases = () => S.suites.reduce((a, s) => a + s.cases.filter(c => c.steps !== null).length, 0);
@@ -300,6 +304,10 @@ function render(){
     </div>
   </section>
 
+  <section class="card hidden" id="jobsCard"><h2>Export jobs</h2>
+    <p class="hint">Each export is built by Testsigma and can take a minute or more. This list shows exactly what Testsigma replies.</p>
+    <div id="jobs"></div></section>
+
   <section class="card">
     <h2>3. Download reports in sections</h2>
     <p class="hint">Each button asks Testsigma to build a PDF for just that suite or test case, then gives you the download.</p>
@@ -313,9 +321,13 @@ function render(){
     <div class="toolbar"><span class="hint" style="margin:0">Suites over the limit can't be exported whole. Expand them and export their test cases individually.</span></div>
     <table><thead><tr><th>Suite / test case</th><th class="n">Cases</th><th class="n">Steps</th><th>Status</th><th>PDF</th></tr></thead>
     <tbody id="tb"></tbody></table>
-  </section>
-
-  <section class="card hidden" id="jobsCard"><h2>Export jobs</h2><div id="jobs"></div></section>`;
+  </section>`;
+  // One listener on the table (the rows are rebuilt as counting progresses).
+  $("tb").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.t !== undefined) { S.suites[+b.dataset.t].open = !S.suites[+b.dataset.t].open; update(); }
+    else if (b.dataset.x) queueExport(b.dataset.x, b.dataset.id, b.dataset.l);
+  });
   $("stop").onclick = () => { S.cancel = true; };
   $("csv").onclick = downloadCsv;
   $("allfit").onclick = exportAllFit;
@@ -357,8 +369,6 @@ function update(){
       <td>${c.steps !== null && c.steps !== -1 && c.steps <= LIMIT ? `<button class="ghost sm" data-x="case" data-id="${esc(c.resultId)}" data-l="${esc(c.name)}">Export PDF</button>` : (c.steps > LIMIT ? `<span class="hint" style="margin:0">Over limit</span>` : "")}</td></tr>`).join("") : "";
     return head + rows;
   }).join("");
-  $("tb").querySelectorAll(".tog").forEach(b => b.onclick = () => { S.suites[+b.dataset.t].open = !S.suites[+b.dataset.t].open; update(); });
-  $("tb").querySelectorAll("button[data-x]").forEach(b => b.onclick = () => queueExport(b.dataset.x, b.dataset.id, b.dataset.l));
   if (fin && tot <= LIMIT && !$("runBtn")) {
     $("verdict").insertAdjacentHTML("beforeend", `<button class="primary" id="runBtn" style="margin-top:4px">Export whole run as PDF</button>`);
     $("runBtn").onclick = () => queueExport("run", S.runId, "Whole run " + S.runId);
@@ -368,30 +378,39 @@ function update(){
 /* ---------- exports ---------- */
 const EXPORT = { run: id => `/api/v1/reports/execution_result/${id}`, suite: id => `/api/v1/reports/suite_result/${id}`, case: id => `/api/v1/reports/case_result/${id}` };
 function queueExport(kind, id, label){
-  const job = { kind, id, label, status: "Queued", url: null, reportId: null, error: "" };
+  const job = { kind, id, label, status: "Queued", url: null, reportId: null, error: "", note: "", started: Date.now() };
   S.jobs.unshift(job); renderJobs(); runJob(job);
+  $("jobsCard").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 async function runJob(job){
   try {
-    job.status = "Generating…"; renderJobs();
+    job.status = "Requesting…"; job.note = "Asking Testsigma to build the PDF…"; renderJobs();
     const q = `?format=pdf&screenshot=${$("shot").value}&visualScreenshot=NONE&resolution=${$("res").value}`;
-    for (let i = 0; i < 90; i++) {                   // up to ~6 minutes
+    let unknown = 0;
+    // The docs don't say how progress is polled, and each call may count as a new export request,
+    // so poll gently (8 checks, 8 s apart) and then leave the next check to the user.
+    for (let i = 0; i < 8; i++) {
       const d = await api(EXPORT[job.kind](job.id) + q);
       const st = String(d && d.status || "").toUpperCase();
-      if (st === "SUCCESS" || (d && (d.reportId || d.url) && st !== "IN_PROGRESS" && st !== "FAILED")) { job.reportId = d.reportId; job.url = d.url; job.status = "Ready"; break; }
-      if (st === "FAILED") throw new Error("Testsigma could not build this report. If it is very large, split it further.");
-      await sleep(4000);
-      if (i === 89) throw new Error("Timed out waiting for the report. Try again in a few minutes.");
+      const raw = typeof d === "string" ? d : JSON.stringify(d);
+      job.status = "Generating…"; job.note = `Check ${i + 1}: Testsigma replied ${raw.length > 220 ? raw.slice(0, 220) + "…" : raw}`; renderJobs();
+      if (st === "SUCCESS" || (d && (d.reportId || d.url) && st !== "IN_PROGRESS" && st !== "FAILED")) { job.reportId = d.reportId; job.url = d.url; job.status = "Ready"; job.note = ""; break; }
+      if (st === "FAILED") throw new Error("Testsigma could not build this report. If it is very large, split it further.\nTestsigma replied: " + raw.slice(0, 300));
+      if (st !== "IN_PROGRESS" && ++unknown >= 3) throw new Error("Testsigma's reply wasn't what this page expects, so it stopped.\nTestsigma replied: " + raw.slice(0, 300));
+      if (i === 7) { job.status = "Still building"; job.note += "\nTestsigma is still building this report. Press Check again in a minute or two (large reports can also arrive by email from Testsigma)."; break; }
+      await sleep(8000);
     }
-  } catch (e) { job.status = "Failed"; job.error = e.message; }
+  } catch (e) { job.status = "Failed"; job.error = e.message; job.note = ""; }
   renderJobs();
 }
 function renderJobs(){
   $("jobsCard").classList.toggle("hidden", !S.jobs.length);
-  $("jobs").innerHTML = S.jobs.map((j, i) => `<div class="job"><div><b>${esc(j.label)}</b> <span class="hint" style="margin:0">${esc(j.kind)} result ${esc(j.id)}</span>${j.error ? `<div style="color:var(--fail);font-size:13px">${esc(j.error)}</div>` : ""}</div>
-    <div class="row"><span class="pill ${j.status === "Ready" ? "pass" : j.status === "Failed" ? "fail" : "idle"}">${esc(j.status)}</span>
-    ${j.status === "Ready" ? `<button class="primary sm" data-d="${i}">Download</button>` : ""}</div></div>`).join("");
+  $("jobs").innerHTML = S.jobs.map((j, i) => `<div class="job"><div><b>${esc(j.label)}</b> <span class="hint" style="margin:0">${esc(j.kind)} result ${esc(j.id)}</span>${j.note ? `<div class="hint mono" style="margin:2px 0 0;word-break:break-word;white-space:pre-wrap">${esc(j.note)}</div>` : ""}${j.error ? `<div style="color:var(--fail);font-size:13px;white-space:pre-wrap">${esc(j.error)}</div>` : ""}</div>
+    <div class="row"><span class="pill ${j.status === "Ready" ? "pass" : j.status === "Failed" ? "fail" : j.status === "Still building" ? "warn" : "idle"}">${esc(j.status)}</span>
+    ${j.status === "Ready" ? `<button class="primary sm" data-d="${i}">Download</button>` : ""}
+    ${j.status === "Still building" ? `<button class="ghost sm" data-r="${i}">Check again</button>` : ""}</div></div>`).join("");
   $("jobs").querySelectorAll("[data-d]").forEach(b => b.onclick = () => download(S.jobs[+b.dataset.d]));
+  $("jobs").querySelectorAll("[data-r]").forEach(b => b.onclick = () => { const j = S.jobs[+b.dataset.r]; j.error = ""; runJob(j); });
 }
 async function download(job){
   try {
@@ -406,7 +425,7 @@ async function exportAllFit(){
   const todo = S.suites.filter(s => s.counted === s.cases.length && stepsOf(s) <= LIMIT && stepsOf(s) > 0);
   if (!todo.length) { showError("No suites fit within the limit yet. Wait for counting to finish, or export test cases individually."); return; }
   $("allfit").disabled = true;
-  try { await pool(todo, 2, async s => { const j = { kind: "suite", id: s.resultId, label: s.name, status: "Queued", url: null, reportId: null, error: "" }; S.jobs.unshift(j); renderJobs(); await runJob(j); }); }
+  try { await pool(todo, 2, async s => { const j = { kind: "suite", id: s.resultId, label: s.name, status: "Queued", url: null, reportId: null, error: "", note: "" }; S.jobs.unshift(j); renderJobs(); await runJob(j); }); }
   finally { $("allfit").disabled = false; }
 }
 
